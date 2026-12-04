@@ -18,10 +18,19 @@ from app.team_benchmark.router import router as team_benchmark_router
 
 app = FastAPI(title="VAT-AI")
 
-# TODO: 프론트 실제 배포 도메인이 정해지면 allow_origins를 그걸로 좁힌다.
+def _cors_origins() -> list[str]:
+    configured = [
+        origin.strip().rstrip("/")
+        for raw in (settings.LOCAL_FRONTEND_ORIGIN, settings.FRONTEND_URL)
+        for origin in raw.split(",")
+        if origin.strip()
+    ]
+    return list(dict.fromkeys(["http://localhost:5173", *configured]))
+
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173"] + ([settings.LOCAL_FRONTEND_ORIGIN] if settings.LOCAL_FRONTEND_ORIGIN else []),
+    allow_origins=_cors_origins(),
     allow_methods=["*"],
     allow_headers=["*"],
 )

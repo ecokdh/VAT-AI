@@ -3,7 +3,7 @@ from uuid import UUID
 from typing import Literal
 
 from fastapi import APIRouter, Depends, File, Form, Query, UploadFile
-from fastapi.responses import RedirectResponse, Response
+from fastapi.responses import Response
 from sqlmodel import Session, select
 
 from app.auth.dependencies import get_current_user
@@ -15,7 +15,6 @@ from app.core.database import get_session
 from app.jobs import service
 from app.jobs.schemas import AsyncJobOut, ReceiptJobAccepted
 from app.receipts import service as receipt_service
-from app.receipts.storage import S3FileStorage
 from app.receipts.models import Receipt
 from app.receipts.schemas import ExtractionConfirmation, ReceiptProcessingOut, ReceiptRetryAccepted
 
@@ -135,12 +134,17 @@ def download_pdf(
     key = json.loads(job.result_json)["file_key"]
     filename = f"vat-return-{job_id}.pdf" if job.job_type == "vat_return" else f"vat-ai-review-{job_id}.pdf"
     storage = receipt_service.storage
-    if isinstance(storage, S3FileStorage):
-        return RedirectResponse(storage.presigned_url(key), status_code=307)
+    try:
+        content = storage.read(key)
+    except OSError as exc:
+        raise AppException(404, "NOT_FOUND", "생성된 PDF 파일을 찾을 수 없습니다.") from exc
     return Response(
-        content=storage.read(key),
+        content=content,
         media_type="application/pdf",
-        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"',
+            "Cache-Control": "private, no-store",
+        },
     )
 
 

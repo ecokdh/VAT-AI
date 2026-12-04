@@ -1,0 +1,45 @@
+services:
+  api:
+    image: ${DOCKERHUB_IMAGE:?DOCKERHUB_IMAGE must be set in .env}:backend
+    container_name: vatai-api
+    restart: unless-stopped
+    env_file: .env
+    volumes:
+      - app_storage:/app/storage
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://localhost:8000/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  worker:
+    image: ${DOCKERHUB_IMAGE:?DOCKERHUB_IMAGE must be set in .env}:backend
+    container_name: vatai-worker
+    restart: unless-stopped
+    command: ["python", "-m", "app.jobs.worker"]
+    env_file: .env
+    volumes:
+      - app_storage:/app/storage
+    depends_on:
+      api:
+        condition: service_healthy
+
+  nginx:
+    image: ${DOCKERHUB_IMAGE:?DOCKERHUB_IMAGE must be set in .env}:web
+    container_name: vatai-nginx
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      DOMAIN_NAME: ${DOMAIN_NAME:-_}
+    volumes:
+      - ./certbot/www:/var/www/certbot:ro
+      - ./certbot/conf:/etc/letsencrypt:ro
+    depends_on:
+      api:
+        condition: service_healthy
+
+volumes:
+  app_storage:

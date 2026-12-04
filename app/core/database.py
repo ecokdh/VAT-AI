@@ -14,7 +14,7 @@ from app.sales_monthly.models import MonthlySalesDocument  # noqa: F401
 from app.sales_filing.models import SalesFilingWorkflow  # noqa: F401
 from app.team_benchmark.models import TeamMember, BenchmarkCase  # noqa: F401
 
-engine = create_engine(settings.DB_URL)
+engine = create_engine(settings.DB_URL, pool_pre_ping=True)
 
 
 def get_session():

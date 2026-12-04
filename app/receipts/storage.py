@@ -69,17 +69,39 @@ class S3FileStorage:
         self.bucket = bucket
         self.client = boto3.client("s3", region_name=region)
 
+    @staticmethod
+    def _raise_os_error(key: str, exc: Exception) -> None:
+        code = str(((getattr(exc, "response", None) or {}).get("Error") or {}).get("Code") or "")
+        if code in {"NoSuchKey", "404", "NotFound"}:
+            raise FileNotFoundError(key) from exc
+        raise OSError(f"S3 operation failed for {key}: {exc}") from exc
+
     def save(self, user_id: uuid.UUID, content: bytes, media_type: str, extension: str) -> StoredFile:
+        from botocore.exceptions import BotoCoreError, ClientError
+
         key = f"receipts/{user_id}/{uuid.uuid4()}.{extension}"
-        self.client.put_object(Bucket=self.bucket, Key=key, Body=content, ContentType=media_type)
+        try:
+            self.client.put_object(Bucket=self.bucket, Key=key, Body=content, ContentType=media_type)
+        except (BotoCoreError, ClientError) as exc:
+            self._raise_os_error(key, exc)
         return StoredFile(key=key, path=Path(key), media_type=media_type)
 
     def read(self, key: str) -> bytes:
-        response = self.client.get_object(Bucket=self.bucket, Key=key)
-        return response["Body"].read()
+        from botocore.exceptions import BotoCoreError, ClientError
+
+        try:
+            response = self.client.get_object(Bucket=self.bucket, Key=key)
+            return response["Body"].read()
+        except (BotoCoreError, ClientError) as exc:
+            self._raise_os_error(key, exc)
 
     def delete(self, key: str) -> None:
-        self.client.delete_object(Bucket=self.bucket, Key=key)
+        from botocore.exceptions import BotoCoreError, ClientError
+
+        try:
+            self.client.delete_object(Bucket=self.bucket, Key=key)
+        except (BotoCoreError, ClientError) as exc:
+            self._raise_os_error(key, exc)
 
     def presigned_url(self, key: str, expires_in: int = 300) -> str:
         return self.client.generate_presigned_url(

@@ -273,6 +273,7 @@ cd frontend && node --test tests/*.test.mjs       # 프론트엔드 상태·이�
 
 | 문서 | 내용 |
 |---|---|
+| [docs/AWS_DEPLOY.md](docs/AWS_DEPLOY.md) | AWS 무료 플랜(EC2, RDS, S3, Docker Hub, GitHub Actions) 독립 배포 가이드 |
 | [docs/PASSWORD_RESET.md](docs/PASSWORD_RESET.md) | 비밀번호 찾기 이메일 인증 흐름과 SMTP 설정 |
 | [training/README.md](training/README.md) | 신고서 칸 인식 모델(Qwen3-VL-4B LoRA) 학습·검증 서버 |
 | [training/deduction/README.md](training/deduction/README.md) | 공제 판정 sLLM(Qwen3-4B LoRA) 데이터·학습 |
