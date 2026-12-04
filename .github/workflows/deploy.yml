@@ -116,10 +116,10 @@ jobs:
             exit 1
           fi
 
-          docker compose -f docker-compose.prod.yml pull
-          docker compose -f docker-compose.prod.yml run --rm --no-deps api python -c "from sqlalchemy import text; from app.core.database import engine; c = engine.connect(); c.execute(text('CREATE EXTENSION IF NOT EXISTS vector')); c.commit(); c.close()"
-          docker compose -f docker-compose.prod.yml run --rm --no-deps api alembic upgrade head
-          docker compose -f docker-compose.prod.yml up -d --remove-orphans
+          docker compose -f docker-compose.prod.yml pull </dev/null
+          docker compose -f docker-compose.prod.yml run --rm -T --no-deps api python -c "from sqlalchemy import text; from app.core.database import engine; c = engine.connect(); c.execute(text('CREATE EXTENSION IF NOT EXISTS vector')); c.commit(); c.close()" </dev/null
+          docker compose -f docker-compose.prod.yml run --rm -T --no-deps api alembic upgrade head </dev/null
+          docker compose -f docker-compose.prod.yml up -d --remove-orphans </dev/null
 
           for i in $(seq 1 30); do
             if curl -sf http://127.0.0.1/health >/dev/null; then
