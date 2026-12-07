@@ -205,7 +205,21 @@ function SourceForm({source, saved, docs, submit, busy, period, onConnected, onD
   const linkedDocs = docs.filter(doc => linked.includes(doc.id));
   const allowsMultiple = source[0] === "hometax_cash_receipt";
   const showQuarterSlots = allowsMultiple && saved?.basis !== "거래년월";
-  const status = linked.length ? "업로드 완료" : saved?.status === "해당 없음 확인" ? "자료 없음 확인" : "연결 안 됨";
+  const slots = quarterSlotsForPeriod(period);
+  const slotDocs = slots.map(slot => linkedDocs.find(d => docMatchesSlot(d, slot.months)));
+  const combinedDocIds = showQuarterSlots
+    ? linkedDocs.filter(d => slots.every(slot => !docMatchesSlot(d, slot.months))).map(d => d.id)
+    : [];
+  const hasCombinedDoc = combinedDocIds.length > 0;
+  const uploadedSlotCount = slotDocs.filter(Boolean).length;
+  const quarterReady = showQuarterSlots && (hasCombinedDoc || uploadedSlotCount === slots.length);
+  const quarterIncomplete = showQuarterSlots && !quarterReady && saved?.status !== "해당 없음 확인";
+  const status = showQuarterSlots
+    ? (quarterReady ? "업로드 완료"
+      : uploadedSlotCount > 0 ? `${uploadedSlotCount}/${slots.length}분기 업로드`
+      : saved?.status === "해당 없음 확인" ? "자료 없음 확인" : "연결 안 됨")
+    : (linked.length ? "업로드 완료" : saved?.status === "해당 없음 확인" ? "자료 없음 확인" : "연결 안 됨");
+  const tone = showQuarterSlots ? (quarterReady ? "ready" : undefined) : (linked.length ? "ready" : undefined);
   const detailPath = salesDetailPath(period, linkedDocs.map(doc => doc.id));
   async function remove() {
     const unlinked = await submit("/sources/" + source[0], {status: "자료 없음", document_ids: []}, "put");
@@ -215,15 +229,14 @@ function SourceForm({source, saved, docs, submit, busy, period, onConnected, onD
     onDeleted(linked);
   }
   const controls = `sales-source-${source[0]}`;
-  const slots = quarterSlotsForPeriod(period);
+  const quarterBaseIds = hasCombinedDoc ? linked.filter(id => !combinedDocIds.includes(id)) : linked;
   return <section className="sales-source sales-source--row">
     <div className="sales-source-row">
-      <SourceLabel source={source[0]} title={source[1]} status={status}
-        tone={linked.length ? "ready" : undefined}>
+      <SourceLabel source={source[0]} title={source[1]} status={status} tone={tone}>
       <div className="sales-source-actions">
-        {!linked.length && <SpreadsheetUploadButton source={source} period={period} existingIds={[]} mode="replace" onConnected={onConnected} />}
+        {!showQuarterSlots && !linked.length && <SpreadsheetUploadButton source={source} period={period} existingIds={[]} mode="replace" onConnected={onConnected} />}
         {detailPath && <Link to={detailPath}>상세 보기</Link>}
-        {linked.length > 0 && <button type="button" className="sales-source-replace" aria-expanded={openPanel === "replace"} aria-controls={controls}
+        {linked.length > 0 && !quarterIncomplete && <button type="button" className="sales-source-replace" aria-expanded={openPanel === "replace"} aria-controls={controls}
           onClick={() => setOpenPanel(value => value === "replace" ? null : "replace")}>
           {openPanel === "replace" ? "닫기" : "엑셀 교체"}
         </button>}
@@ -231,26 +244,30 @@ function SourceForm({source, saved, docs, submit, busy, period, onConnected, onD
       </div>
       </SourceLabel>
     </div>
-    {openPanel === "replace" && <div className="sales-source__content" id={controls}>
+    {(quarterIncomplete || openPanel === "replace") && <div className="sales-source__content" id={controls}>
       {showQuarterSlots ? (
         <div className="sales-quarter-slots">
-          {slots.map(slot => {
-            const slotDoc = linkedDocs.find(d => docMatchesSlot(d, slot.months));
+          {slots.map((slot, index) => {
+            const slotDoc = slotDocs[index];
             return (
               <div className="sales-quarter-slot" key={slot.key}>
                 <strong className="sales-quarter-slot__title">{slot.label}</strong>
                 <SpreadsheetReplace
                   source={source}
                   period={period}
-                  existingIds={linked}
+                  existingIds={quarterBaseIds}
                   replaceDocId={slotDoc?.id}
                   targetMonths={slot.months}
                   slotLabel={slot.label}
-                  submitLabel="새 엑셀로 교체"
+                  submitLabel={slotDoc ? "새 엑셀로 교체" : "엑셀 업로드"}
                   onConnected={(filing, doc) => {
-                    if (slotDoc && slotDoc.id !== doc.id) {
-                      void apiClient.post(`/sales/monthly/${slotDoc.id}/trash`).catch(() => {});
-                      onDeleted([slotDoc.id]);
+                    const toTrash = [
+                      ...(slotDoc && slotDoc.id !== doc.id ? [slotDoc.id] : []),
+                      ...combinedDocIds.filter(id => id !== doc.id),
+                    ];
+                    if (toTrash.length) {
+                      toTrash.forEach(id => void apiClient.post(`/sales/monthly/${id}/trash`).catch(() => {}));
+                      onDeleted(toTrash);
                     }
                     setOpenPanel(null);
                     onConnected(filing, doc);
@@ -658,7 +675,19 @@ export function SalesFilingPage() {
     setDocs(current => [...current.filter(item => item.id !== doc.id), doc]);
   };
   const line = filing?.aggregate.lines?.["9"];
-  const allSourcesComplete = !!filing && sources.every(source => resolvedSourceStatuses.has(filing.source_statuses[source[0]]?.status ?? ""));
+  const allSourcesComplete = !!filing && sources.every(source => {
+    const check = filing.source_statuses[source[0]];
+    if (!resolvedSourceStatuses.has(check?.status ?? "")) return false;
+    if (source[0] === "hometax_cash_receipt" && check?.status === "확인 완료" && check.basis !== "거래년월" && filing.status !== "확정") {
+      const cashIds = check.document_ids ?? [];
+      const cashDocs = docs.filter(doc => cashIds.includes(doc.id));
+      const slots = quarterSlotsForPeriod(period);
+      const hasCombined = cashDocs.some(d => slots.every(slot => !docMatchesSlot(d, slot.months)));
+      const allSlotsFilled = slots.every(slot => cashDocs.some(d => docMatchesSlot(d, slot.months)));
+      return hasCombined || allSlotsFilled;
+    }
+    return true;
+  });
   const showSetup = editingSources || (editMode !== "0" && !allSourcesComplete);
   const periodMonths = selectedPeriod ? monthsInPeriod(selectedPeriod) : [];
   const monthTotals = new Map<string, number>(periodMonths.map(month => [month, 0] as [string, number]));
